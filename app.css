@@ -131,3 +131,11 @@ textarea{width:100%;font:inherit;font-size:17px;padding:14px;border:2px solid va
 .sq.sm{width:48px;height:52px;font-size:26px}
 .tog{min-width:76px;min-height:46px;border-radius:999px;background:var(--card);font-weight:800;border:2px solid var(--line)}
 .tog.on{background:var(--teal);color:#fff;border-color:var(--teal)}
+.evbtn{flex:1;display:flex;flex-direction:column;align-items:flex-start;text-align:left;background:var(--card);border-radius:16px;padding:10px 14px;min-height:64px}
+.evbtn small{color:var(--mut);font-size:14px;font-weight:700}
+.evbtn b{font-size:19px;line-height:1.2}
+.evbtn span{color:var(--teal);font-weight:800;font-size:15px}
+.tot{padding:12px 0 2px}
+details.more{background:var(--card);border-radius:16px;padding:4px 14px 14px;margin-top:18px}
+details.more summary{font-weight:800;min-height:50px;display:flex;align-items:center;cursor:pointer;color:var(--teal)}
+details.more input,details.more textarea{background:var(--bg)}

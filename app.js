@@ -23,19 +23,36 @@ const dayName = k => { const [y, m, d] = k.split('-').map(Number); return new Da
 const timeOf = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 // ---------- data ----------
+// State: items, sales, events. Every sale belongs to one event (one outing).
 function seed() {
   const items = (CFG.items || []).map(i => ({
     id: uid(), cat: String(i.category || 'Other'), name: String(i.name || 'Item'),
     price: Math.round((Number(i.price) || 0) * 100), have: Math.max(0, parseInt(i.have, 10) || 0)
   }));
-  return migrate({ items, sales: [], pin: String(CFG.setupPin || ''), lastBackup: 0, created: Date.now() });
+  return migrate({ v: 3, items, sales: [], events: [], cur: null, pin: String(CFG.setupPin || ''), lastBackup: 0, askPay: false, showDeal: false, tax: 0 });
 }
 function migrate(s) {
-  s.v = 2;
-  if (typeof s.askPay !== 'boolean') s.askPay = true;
+  if (!Array.isArray(s.events)) {
+    // Older versions grouped sales by day. Turn each day into an event.
+    s.events = [];
+    const days = s.days || {};
+    const seen = {};
+    for (const x of s.sales) {
+      if (!seen[x.day]) {
+        const d = days[x.day] || {};
+        seen[x.day] = { id: 'd' + x.day, name: d.name || 'Sales ' + dayName(x.day), day: x.day, used: x.day, start: x.t, cash0: d.start || 0, cost: d.cost || 0, note: d.note || '' };
+        s.events.push(seen[x.day]);
+      }
+      x.ev = seen[x.day].id;
+    }
+    delete s.days;
+    s.cur = null; s.askPay = false; s.showDeal = false;
+  }
+  if (typeof s.askPay !== 'boolean') s.askPay = false;
+  if (typeof s.showDeal !== 'boolean') s.showDeal = false;
   if (typeof s.tax !== 'number') s.tax = 0;
-  if (!s.days || typeof s.days !== 'object') s.days = {};
   for (const x of s.sales) if (!x.pay) x.pay = 'cash';
+  s.v = 3;
   return s;
 }
 function valid(s) { return s && Array.isArray(s.items) && Array.isArray(s.sales); }
@@ -50,10 +67,19 @@ try { if (navigator.storage && navigator.storage.persist) navigator.storage.pers
 
 const cats = () => { const out = []; for (const i of S.items) if (!out.includes(i.cat)) out.push(i.cat); return out; };
 const colorOf = c => 'c' + (Math.max(0, cats().indexOf(c)) % 7);
-const salesOn = k => S.sales.filter(x => x.day === k);
-const today = () => salesOn(dayKey());
 const find = id => S.items.find(x => x.id === id);
-const dayInfo = k => (S.days[k] = S.days[k] || { name: '', start: 0, cost: 0, note: '' });
+const evById = id => S.events.find(e => e.id === id);
+const evSales = id => S.sales.filter(x => x.ev === id);
+const evTotal = id => sum(evSales(id), 'amt');
+// The current event only counts if it was used today. A new day starts a new event.
+function curEvent() { const e = evById(S.cur); return e && e.used === dayKey() ? e : null; }
+function startEvent(name) {
+  const k = dayKey();
+  const e = { id: uid(), name: name || 'Sales ' + dayName(k), day: k, used: k, start: Date.now(), cash0: 0, cost: 0, note: '' };
+  S.events.push(e); S.cur = e.id; return e;
+}
+function ensureEvent() { return curEvent() || startEvent(''); }
+const recentEvents = () => S.events.slice().sort((a, b) => b.start - a.start);
 
 // ---------- screen state ----------
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -61,10 +87,10 @@ const standalone = navigator.standalone === true || (window.matchMedia && matchM
 let skipped = false; try { skipped = sessionStorage.getItem('booth-skip') === '1'; } catch (e) {}
 let screen = (isIOS && !standalone && !skipped) ? 'install' : 'sell';
 let pinOK = false, pinBuf = '', pinMode = 'enter', pinMsg = '', editId = null, pending = null;
-let pay = 'cash', basket = {}, viewDay = null, catScope = 'day';
+let pay = 'cash', basket = {}, viewEv = null, catScope = 'ev';
 let offlineReady = false, toastTimer = null, lastTap = { id: null, t: 0 };
 
-function go(s) { screen = s; if (s === 'sell') { pinOK = false; } render(); window.scrollTo(0, 0); }
+function go(s) { screen = s; if (s === 'sell') pinOK = false; render(); window.scrollTo(0, 0); }
 
 // ---------- shared pieces ----------
 function offBadge() {
@@ -108,14 +134,28 @@ function installView() {
 }
 
 function sellView() {
-  const t = today();
-  let h = `<header class="hd"><div><div class="lbl">Today</div><div class="big">${money(sum(t, 'amt'))}</div><div class="sub">${sum(t, 'qty')} sold today</div></div>${offBadge()}</header>`;
+  const e = curEvent(), list = e ? evSales(e.id) : [];
+  let h = `<header class="hd"><button class="evbtn" data-a="events"><small>Selling at</small><b>${e ? esc(e.name) : 'Tap to name this event'}</b><span>Change ›</span></button>${offBadge()}</header>
+  <div class="tot"><div class="big">${money(sum(list, 'amt'))}</div><div class="sub">${sum(list, 'qty')} sold here</div></div>`;
   if (S.sales.length && Date.now() - (S.lastBackup || 0) > 7 * 864e5) h += `<button class="banner" data-a="backup">It's been a while. Tap here to send ${esc(HELPER)} a backup.</button>`;
-  if (!S.items.length) return h + `<p class="empty">No items yet. Ask ${esc(HELPER)} to set them up, or tap Setup.</p>` + barView();
+  if (!S.items.length) return h + `<p class="empty">No items yet. Tap Setup to add some.</p>` + barView();
   h += payRow() + `<p class="hint">Tap a square each time you sell one.</p>` + tilesBy('sell');
   return h + barView();
 }
-const barView = () => `<div class="spacer"></div><nav class="bar"><button class="nb" data-a="deal">Deal or<br>discount</button><button class="nb" data-a="report">Today's<br>totals</button><button class="nb" data-a="setup">Setup</button></nav>`;
+const barView = () => `<div class="spacer"></div><nav class="bar">${S.showDeal ? '<button class="nb" data-a="deal">Deal</button>' : ''}<button class="nb" data-a="report">Totals</button><button class="nb" data-a="setup">Setup</button></nav>`;
+
+function eventsView() {
+  const e = curEvent();
+  const rec = recentEvents().filter(x => !e || x.id !== e.id).slice(0, 6);
+  return `<button class="back" data-a="go" data-v="sell">‹ Back to selling</button>
+  <h1>Where are you selling?</h1>
+  ${e ? `<p class="note">Right now: <b>${esc(e.name)}</b></p>` : ''}
+  <label for="e-name">New event name</label>
+  <input id="e-name" autocomplete="off" placeholder="Example: Christmas Bazaar">
+  <button class="btn" data-a="newev">Start selling here</button>
+  ${rec.length ? `<h2>Or keep going at</h2><p class="note">For a market that lasts more than one day.</p>${rec.map(x => `<button class="item" data-a="pickev" data-v="${esc(x.id)}"><span><b>${esc(x.name)}</b><small>${esc(dayName(x.day))}</small></span><span class="amt">${money(evTotal(x.id))} ›</span></button>`).join('')}` : ''}
+  <div class="spacer"></div>`;
+}
 
 function dealLines() {
   return Object.entries(basket).map(([id, q]) => { const i = find(id); return i ? { i, q } : null; }).filter(Boolean);
@@ -153,56 +193,58 @@ function saleGroups(list) {
   }
   return groups;
 }
-function dayText(k) {
-  const list = salesOn(k), d = dayInfo(k), tot = sum(list, 'amt');
-  let t = 'Booth sales ' + dayName(k) + (d.name ? ' at ' + d.name : '') + '\n';
+function evText(e) {
+  const list = evSales(e.id), tot = sum(list, 'amt');
+  let t = 'Booth sales: ' + e.name + ' (' + dayName(e.day) + ')\n';
   t += 'Total: ' + money(tot) + ' (' + sum(list, 'qty') + ' items)\n';
-  for (const p of Object.keys(PAYS)) { const a = sum(list.filter(x => x.pay === p), 'amt'); if (a) t += '  ' + PAYS[p] + ': ' + money(a) + '\n'; }
-  if (d.cost) t += 'Costs: ' + money(d.cost) + '\nProfit: ' + money(tot - d.cost) + '\n';
+  for (const p of Object.keys(PAYS)) { const a = sum(list.filter(x => x.pay === p), 'amt'); if (a && a !== tot) t += '  ' + PAYS[p] + ': ' + money(a) + '\n'; }
+  if (e.cost) t += 'Costs: ' + money(e.cost) + '\nProfit: ' + money(tot - e.cost) + '\n';
   const by = {}; for (const s of list) { const n = s.name + ' (' + s.cat + ')'; by[n] = (by[n] || 0) + s.qty; }
   t += '\nSold:\n' + Object.entries(by).sort((a, b) => b[1] - a[1]).map(([n, q]) => '  ' + q + ' ' + n).join('\n') + '\n';
-  if (d.note) t += '\nNotes: ' + d.note + '\n';
+  if (e.note) t += '\nNotes: ' + e.note + '\n';
   return t;
 }
 function reportView() {
-  const k = viewDay || dayKey(), isToday = k === dayKey();
-  const list = salesOn(k), d = dayInfo(k), tot = sum(list, 'amt');
+  const e = evById(viewEv) || curEvent() || recentEvents()[0];
+  let h = `<button class="back" data-a="go" data-v="sell">‹ Back to selling</button>`;
+  if (!e) return h + `<h1>Totals</h1><p class="empty">No sales yet. Tap a square on the selling screen to start.</p>` + allTimeBlock();
+  viewEv = e.id;
+  const list = evSales(e.id), tot = sum(list, 'amt');
   const cashIn = sum(list.filter(x => x.pay === 'cash'), 'amt');
+  const payLines = Object.keys(PAYS).map(p => { const a = sum(list.filter(x => x.pay === p), 'amt'); return a && a !== tot ? `<div class="kv"><span>${PAYS[p]}</span><b>${money(a)}</b></div>` : ''; }).join('');
   const by = {};
   for (const s of list) { const key = s.cat + '|' + s.name; (by[key] = by[key] || { cat: s.cat, name: s.name, q: 0, a: 0 }); by[key].q += s.qty; by[key].a += s.amt; }
   const rows = Object.values(by).sort((a, b) => b.q - a.q);
-  let h = `<button class="back" data-a="go" data-v="sell">‹ Back to selling</button>
-  <h1>${isToday ? 'Today' : esc(dayName(k))}</h1>
-  <label for="r-name">Where were you? <small>(optional)</small></label><input id="r-name" data-f="name" value="${esc(d.name)}" placeholder="Example: Christmas Bazaar" autocomplete="off">
-  <div class="card"><div class="lbl">Sold</div><div class="big">${money(tot)}</div><div class="sub">${sum(list, 'qty')} items</div>
-  ${Object.keys(PAYS).map(p => { const a = sum(list.filter(x => x.pay === p), 'amt'); return a ? `<div class="kv"><span>${PAYS[p]}</span><b>${money(a)}</b></div>` : ''; }).join('')}</div>
-  <div class="card"><label for="r-start">Cash in your box when you started ($)</label><input id="r-start" data-f="start" inputmode="decimal" value="${dollarsIn(d.start)}" placeholder="0.00">
-  <div class="kv big2"><span>Cash you should have now</span><b id="r-should">${money(d.start + cashIn)}</b></div></div>
-  <div class="card"><label for="r-cost">Booth fee and other costs today ($)</label><input id="r-cost" data-f="cost" inputmode="decimal" value="${dollarsIn(d.cost)}" placeholder="0.00">
-  <div class="kv big2"><span>Profit</span><b id="r-profit">${money(tot - d.cost)}</b></div>
-  ${S.tax > 0 ? `<div class="kv"><span>Sales tax to set aside (${S.tax}%)</span><b id="r-tax">${money(Math.round(tot - tot / (1 + S.tax / 100)))}</b></div><small>Assumes your prices already include tax.</small>` : ''}</div>`;
   const pool = catScope === 'all' ? S.sales : list;
-  h += `<h2>By category</h2><div class="seg"><button data-a="scope" data-v="day" class="${catScope === 'day' ? 'on' : ''}">${isToday ? 'Today' : 'This day'}</button><button data-a="scope" data-v="all" class="${catScope === 'all' ? 'on' : ''}">All time</button></div>
+  h += `<p class="note">${esc(dayName(e.day))}${curEvent() && curEvent().id === e.id ? ' · selling here now' : ''}</p>
+  <h1>${esc(e.name)}</h1>
+  <div class="card"><div class="big">${money(tot)}</div><div class="sub">${sum(list, 'qty')} items sold</div>${payLines}</div>
+  <h2>By category</h2><div class="seg"><button data-a="scope" data-v="ev" class="${catScope === 'ev' ? 'on' : ''}">This event</button><button data-a="scope" data-v="all" class="${catScope === 'all' ? 'on' : ''}">All time</button></div>
   <table class="cats"><thead><tr><td>Category</td><td class="n">Sold</td><td class="n">Earned</td><td class="n">Left</td></tr></thead><tbody>${cats().map(c => { const sl = pool.filter(x => x.cat === c); return `<tr><td>${esc(c)}</td><td class="n">${sum(sl, 'qty')}</td><td class="n">${money(sum(sl, 'amt'))}</td><td class="n">${sum(S.items.filter(i => i.cat === c), 'have')}</td></tr>`; }).join('')}</tbody>
   <tfoot><tr><td>Total</td><td class="n">${sum(pool, 'qty')}</td><td class="n">${money(sum(pool, 'amt'))}</td><td class="n">${sum(S.items, 'have')}</td></tr></tfoot></table>`;
-  h += rows.length ? `<h2>What sold</h2><table>${rows.map(r => `<tr><td>${esc(r.name)}<br><small>${esc(r.cat)}</small></td><td class="n">${r.q} sold</td><td class="n">${money(r.a)}</td></tr>`).join('')}</table>` : `<p class="empty">Nothing sold ${isToday ? 'yet today' : 'this day'}.</p>`;
+  h += rows.length ? `<h2>What sold here</h2><table>${rows.map(r => `<tr><td>${esc(r.name)}<br><small>${esc(r.cat)}</small></td><td class="n">${r.q} sold</td><td class="n">${money(r.a)}</td></tr>`).join('')}</table>` : `<p class="empty">Nothing sold at this event yet.</p>`;
   const groups = saleGroups(list).reverse();
-  if (groups.length) h += `<h2>Every sale</h2><p class="note">Made a mistake or a return? Tap Remove and it puts the items back.</p><ul class="list">${groups.map(g => `<li><div><b>${g.deal ? 'Deal: ' : ''}${g.lines.map(s => (s.qty > 1 ? s.qty + ' × ' : '') + esc(s.name)).join(', ')}</b><small>${timeOf(g.t)} · ${PAYS[g.pay] || 'Cash'}</small></div><span class="amt">${money(g.amt)}</span><button class="x" data-a="unsell" data-v="${esc(g.key)}" data-confirm="Sure?">Remove</button></li>`).join('')}</ul>`;
-  h += `<h2>Notes</h2><textarea id="r-note" data-f="note" rows="4" placeholder="Custom orders, who wants what, ideas for next time…">${esc(d.note)}</textarea>
-  <button class="btn" data-a="sharetext">Share this day's report</button><p class="note ctr2">Send it to yourself in Notes or Messages.</p>`;
-  const days = {};
-  for (const s of S.sales) { (days[s.day] = days[s.day] || 0); days[s.day] += s.amt; }
-  const dk = Object.keys(days).sort().reverse().filter(x => x !== k);
-  if (!isToday) h += `<button class="btn alt" data-a="day" data-v="">Go to today</button>`;
-  if (dk.length) h += `<h2>Other days</h2><p class="note">Tap a day to see it.</p>${dk.map(x => `<button class="item" data-a="day" data-v="${x}"><span><b>${esc(dayName(x))}</b><small>${esc((S.days[x] && S.days[x].name) || '')}</small></span><span class="amt">${money(days[x])} ›</span></button>`).join('')}`;
-  h += `<h2>All time</h2><div class="big sm">${money(sum(S.sales, 'amt'))}</div><div class="sub">${sum(S.sales, 'qty')} items sold · ${sum(S.items, 'have')} left in stock</div>
-  <button class="btn" data-a="backup">Send backup to ${esc(HELPER)}</button><div class="spacer"></div>`;
-  return h;
+  if (groups.length) h += `<h2>Every sale</h2><p class="note">Made a mistake or a return? Tap Remove and it puts the items back.</p><ul class="list">${groups.map(g => `<li><div><b>${g.deal ? 'Deal: ' : ''}${g.lines.map(s => (s.qty > 1 ? s.qty + ' × ' : '') + esc(s.name)).join(', ')}</b><small>${timeOf(g.t)}${S.askPay || g.pay !== 'cash' ? ' · ' + (PAYS[g.pay] || 'Cash') : ''}</small></div><span class="amt">${money(g.amt)}</span><button class="x" data-a="unsell" data-v="${esc(g.key)}" data-confirm="Sure?">Remove</button></li>`).join('')}</ul>`;
+  h += `<details class="more"${e.cash0 || e.cost || e.note ? ' open' : ''}><summary>Event name, cash box, booth fee and notes</summary>
+  <label for="r-name">Event name</label><input id="r-name" data-f="name" value="${esc(e.name)}" autocomplete="off">
+  <label for="r-start">Cash in your box when you started ($)</label><input id="r-start" data-f="cash0" inputmode="decimal" value="${dollarsIn(e.cash0)}" placeholder="0.00">
+  <div class="kv big2"><span>Cash you should have now</span><b id="r-should">${money(e.cash0 + cashIn)}</b></div>
+  <label for="r-cost">Booth fee and other costs ($)</label><input id="r-cost" data-f="cost" inputmode="decimal" value="${dollarsIn(e.cost)}" placeholder="0.00">
+  <div class="kv big2"><span>Profit</span><b id="r-profit">${money(tot - e.cost)}</b></div>
+  ${S.tax > 0 ? `<div class="kv"><span>Sales tax to set aside (${S.tax}%)</span><b>${money(Math.round(tot - tot / (1 + S.tax / 100)))}</b></div><small>Assumes your prices already include tax.</small>` : ''}
+  <label for="r-note">Notes</label><textarea id="r-note" data-f="note" rows="4" placeholder="Custom orders, who wants what, ideas for next time…">${esc(e.note)}</textarea>
+  </details>
+  <button class="btn alt" data-a="sharetext">Share this event's report</button>`;
+  const others = recentEvents().filter(x => x.id !== e.id);
+  if (others.length) h += `<h2>Other events</h2>${others.map(x => `<button class="item" data-a="viewev" data-v="${esc(x.id)}"><span><b>${esc(x.name)}</b><small>${esc(dayName(x.day))}</small></span><span class="amt">${money(evTotal(x.id))} ›</span></button>`).join('')}`;
+  return h + allTimeBlock();
 }
-function updateDayCalc() {
-  const k = viewDay || dayKey(), list = salesOn(k), d = dayInfo(k), tot = sum(list, 'amt');
-  const a = $('#r-should'); if (a) a.textContent = money(d.start + sum(list.filter(x => x.pay === 'cash'), 'amt'));
-  const b = $('#r-profit'); if (b) b.textContent = money(tot - d.cost);
+const allTimeBlock = () => `<h2>All time</h2><div class="big sm">${money(sum(S.sales, 'amt'))}</div><div class="sub">${sum(S.sales, 'qty')} items sold · ${S.events.length} events · ${sum(S.items, 'have')} left in stock</div>
+  <button class="btn" data-a="backup">Send backup to ${esc(HELPER)}</button><div class="spacer"></div>`;
+function updateEvCalc() {
+  const e = evById(viewEv); if (!e) return; const list = evSales(e.id), tot = sum(list, 'amt');
+  const a = $('#r-should'); if (a) a.textContent = money(e.cash0 + sum(list.filter(x => x.pay === 'cash'), 'amt'));
+  const b = $('#r-profit'); if (b) b.textContent = money(tot - e.cost);
 }
 
 function pinView() {
@@ -217,9 +259,9 @@ function pinView() {
 
 function setupView() {
   let h = `<button class="back" data-a="go" data-v="sell">‹ Back to selling</button><h1>Setup</h1>
-  <p class="note">Change prices and counts right here. Everything saves by itself.</p>`;
+  <p class="note">Change prices and how many you have right here. Everything saves by itself.</p>`;
   cats().forEach((c, n) => {
-    h += `<h2>${esc(c)}</h2><div class="catp"><label for="cp-${n}">Same price for every ${esc(c)}</label><div class="row2"><input id="cp-${n}" inputmode="decimal" placeholder="$ price"><button class="mini" data-a="catprice" data-v="${n}">Set all</button></div></div>`;
+    h += `<h2>${esc(c)}</h2><div class="catp"><label for="cp-${n}">Same price for all ${esc(c)}</label><div class="row2"><input id="cp-${n}" inputmode="decimal" placeholder="$ price"><button class="mini" data-a="catprice" data-v="${n}">Set all</button></div></div>`;
     h += S.items.filter(i => i.cat === c).map(i => `<div class="inv">
       <div class="invtop"><b>${esc(i.name)}</b><button class="go" data-a="edit" data-v="${esc(i.id)}">Rename / delete</button></div>
       <div class="invrow">
@@ -229,16 +271,17 @@ function setupView() {
       </div></div>`).join('');
   });
   h += `<button class="btn" data-a="edit" data-v="new">+ Add a new item</button>
-  <h2>Selling options</h2>
-  <div class="kv"><span>Ask cash, card or app on each sale</span><button class="tog${S.askPay ? ' on' : ''}" data-a="togpay" aria-pressed="${S.askPay}">${S.askPay ? 'On' : 'Off'}</button></div>
-  <label for="s-tax">Sales tax % <small>(leave at 0 if you don't need it)</small></label><input id="s-tax" inputmode="decimal" value="${S.tax || ''}" placeholder="0">
-  <p class="note">If you set this, the totals screen shows how much of your sales to set aside for tax. It does not change your prices.</p>
   <h2>Backup</h2>
   <p class="note">Sends a copy of everything to ${esc(HELPER)}, so nothing is lost if this phone breaks.</p>
   <button class="btn alt" data-a="backup">Send backup</button>
   <button class="btn alt" data-a="restore">Restore from a backup file</button>
-  <h2>PIN</h2>
+  <details class="more"><summary>Extra options</summary>
+  <div class="kv"><span>Cash / card buttons on the selling screen</span><button class="tog${S.askPay ? ' on' : ''}" data-a="togpay" aria-pressed="${S.askPay}">${S.askPay ? 'On' : 'Off'}</button></div>
+  <div class="kv"><span>Deal button (like 3 for $10)</span><button class="tog${S.showDeal ? ' on' : ''}" data-a="togdeal" aria-pressed="${S.showDeal}">${S.showDeal ? 'On' : 'Off'}</button></div>
+  <label for="s-tax">Sales tax % <small>(leave blank if you don't need it)</small></label><input id="s-tax" inputmode="decimal" value="${S.tax || ''}" placeholder="0">
+  <p class="note">Only shows how much of your sales to set aside. It does not change your prices.</p>
   <button class="btn alt" data-a="newpin">Change Setup PIN</button>
+  </details>
   <div class="spacer"></div>`;
   return h;
 }
@@ -276,7 +319,7 @@ function restoreView() {
 
 function render() {
   if ((screen === 'setup' || screen === 'edit' || screen === 'restore') && S.pin && !pinOK) screen = 'sell';
-  const v = { install: installView, sell: sellView, deal: dealView, dealpay: dealPayView, report: reportView, pin: pinView, setup: setupView, edit: editView, restore: restoreView }[screen] || sellView;
+  const v = { install: installView, sell: sellView, events: eventsView, deal: dealView, dealpay: dealPayView, report: reportView, pin: pinView, setup: setupView, edit: editView, restore: restoreView }[screen] || sellView;
   app.innerHTML = v();
 }
 
@@ -294,13 +337,14 @@ function sell(id) {
   lastTap = { id, t: now };
   const i = find(id); if (!i) return;
   if (!i.price) { toast(i.name + ' has no price yet. Open Setup, or ask ' + HELPER + '.', null, true); return; }
-  const s = { id: uid(), t: now, day: dayKey(), item: i.id, name: i.name, cat: i.cat, qty: 1, amt: i.price, pay };
+  const e = ensureEvent();
+  const s = { id: uid(), t: now, day: dayKey(), ev: e.id, item: i.id, name: i.name, cat: i.cat, qty: 1, amt: i.price, pay };
   S.sales.push(s);
   i.have = Math.max(0, i.have - 1);
   const paidWith = pay; pay = 'cash';
   persist(); render();
   const el = document.getElementById('t-' + id); if (el) el.classList.add('hit');
-  try { if (navigator.vibrate) navigator.vibrate(30); } catch (e) {}
+  try { if (navigator.vibrate) navigator.vibrate(30); } catch (x) {}
   toast('✓ Sold 1 ' + i.name + '  ' + money(i.price) + (paidWith !== 'cash' ? ' (' + PAYS[paidWith] + ')' : ''), s.id);
 }
 function removeSales(key, msg) {
@@ -318,16 +362,17 @@ function recordDeal() {
   const raw = $('#d-amt').value.trim();
   const paid = raw ? cents(raw) : reg;
   if (!paid && !reg) { toast('Type what they paid first.', null, true); $('#d-amt').focus(); return; }
+  const e = ensureEvent();
   const gid = uid(), t = Date.now(), day = dayKey(); let left = paid;
+  const totalQ = lines.reduce((a, x) => a + x.q, 0);
   lines.forEach((l, n) => {
-    const share = n === lines.length - 1 ? left : Math.round(reg ? paid * (l.q * l.i.price) / reg : paid * l.q / lines.reduce((a, x) => a + x.q, 0));
+    const share = n === lines.length - 1 ? left : Math.round(reg ? paid * (l.q * l.i.price) / reg : paid * l.q / totalQ);
     left -= share;
-    S.sales.push({ id: uid(), t, day, item: l.i.id, name: l.i.name, cat: l.i.cat, qty: l.q, amt: share, pay, deal: gid });
+    S.sales.push({ id: uid(), t, day, ev: e.id, item: l.i.id, name: l.i.name, cat: l.i.cat, qty: l.q, amt: share, pay, deal: gid });
     l.i.have = Math.max(0, l.i.have - l.q);
   });
-  const n = lines.reduce((a, l) => a + l.q, 0);
   basket = {}; pay = 'cash'; persist(); go('sell');
-  toast('✓ Deal: ' + n + ' items for ' + money(paid), 'g:' + gid);
+  toast('✓ Deal: ' + totalQ + ' items for ' + money(paid), 'g:' + gid);
 }
 
 function pinDigit(v) {
@@ -352,16 +397,12 @@ function saveItem() {
   persist(); editId = null; go('setup'); toast('Saved ✓');
 }
 
-async function shareOut(opts, okMsg) {
-  try { if (navigator.share && (!opts.files || (navigator.canShare && navigator.canShare(opts)))) { await navigator.share(opts); toast(okMsg); return true; } }
-  catch (e) { if (e && e.name === 'AbortError') return false; }
-  return null;
-}
-const csvCell = v => { const t = String(v == null ? '' : v); return /[",\n]/.test(t) || /^[=+\-@]/.test(t) ? '"' + (/^[=+\-@]/.test(t) ? "'" : '') + t.replace(/"/g, '""') + '"' : t; };
-const csv = rows => '\ufeff' + rows.map(r => r.map(csvCell).join(',')).join('\r\n');
+// ---------- backup and sharing ----------
+const csvCell = v => { const t = String(v == null ? '' : v); const risky = /^[=+\-@]/.test(t); return risky || /[",\n]/.test(t) ? '"' + (risky ? "'" : '') + t.replace(/"/g, '""') + '"' : t; };
+const csv = rows => '﻿' + rows.map(r => r.map(csvCell).join(',')).join('\r\n');
 function salesCSV() {
-  const rows = [['Date', 'Time', 'Where', 'Item', 'Category', 'Qty', 'Amount', 'Paid with', 'Deal']];
-  for (const s of S.sales) rows.push([s.day, timeOf(s.t), (S.days[s.day] && S.days[s.day].name) || '', s.name, s.cat, s.qty, (s.amt / 100).toFixed(2), PAYS[s.pay] || 'Cash', s.deal ? 'Yes' : '']);
+  const rows = [['Date', 'Time', 'Event', 'Item', 'Category', 'Qty', 'Amount', 'Paid with', 'Deal']];
+  for (const s of S.sales) { const e = evById(s.ev); rows.push([s.day, timeOf(s.t), e ? e.name : '', s.name, s.cat, s.qty, (s.amt / 100).toFixed(2), PAYS[s.pay] || 'Cash', s.deal ? 'Yes' : '']); }
   return csv(rows);
 }
 function stockCSV() {
@@ -369,17 +410,22 @@ function stockCSV() {
   for (const i of S.items) { const sl = S.sales.filter(x => x.item === i.id); rows.push([i.cat, i.name, (i.price / 100).toFixed(2), i.have, sum(sl, 'qty'), (sum(sl, 'amt') / 100).toFixed(2)]); }
   return csv(rows);
 }
+async function shareOut(opts, okMsg) {
+  try { if (navigator.share && (!opts.files || (navigator.canShare && navigator.canShare(opts)))) { await navigator.share(opts); toast(okMsg); return true; } }
+  catch (e) { if (e && e.name === 'AbortError') return false; }
+  return null;
+}
 async function backup() {
-  const t = today();
-  const data = JSON.stringify({ app: 'booth-sales', v: 2, exported: Date.now(), state: S });
+  const data = JSON.stringify({ app: 'booth-sales', v: 3, exported: Date.now(), state: S });
   const name = 'booth-backup-' + dayKey() + '.json';
-  const text = 'Booth backup ' + dayName(dayKey()) + ': today ' + money(sum(t, 'amt')) + ', all time ' + money(sum(S.sales, 'amt')) + '.';
+  const e = curEvent();
+  const text = 'Booth backup ' + dayName(dayKey()) + ': ' + (e ? e.name + ' ' + money(evTotal(e.id)) + ', ' : '') + 'all time ' + money(sum(S.sales, 'amt')) + '.';
   let files = null;
   try {
     files = [new File([data], name, { type: 'application/json' }),
       new File([salesCSV()], 'booth-sales-' + dayKey() + '.csv', { type: 'text/csv' }),
       new File([stockCSV()], 'booth-inventory-' + dayKey() + '.csv', { type: 'text/csv' })];
-  } catch (e) {}
+  } catch (x) {}
   let r = files ? await shareOut({ files, title: name, text }, 'Backup sent ✓') : null;
   if (r === null && files) r = await shareOut({ files: [files[0]], title: name, text }, 'Backup sent ✓');
   if (r === false) return;
@@ -390,10 +436,11 @@ async function backup() {
   }
   S.lastBackup = Date.now(); persist(); if (screen === 'sell') render();
 }
-async function shareDay() {
-  const text = dayText(viewDay || dayKey());
+async function shareEvent() {
+  const e = evById(viewEv); if (!e) return;
+  const text = evText(e);
   const r = await shareOut({ text }, 'Shared ✓');
-  if (r === null) { try { await navigator.clipboard.writeText(text); toast('Copied. Paste it into Notes.'); } catch (e) { toast('Sharing is blocked on this device.', null, true); } }
+  if (r === null) { try { await navigator.clipboard.writeText(text); toast('Copied. Paste it into Notes.'); } catch (x) { toast('Sharing is blocked on this device.', null, true); } }
 }
 
 fileIn.addEventListener('change', () => {
@@ -414,10 +461,13 @@ const act = {
   pay: v => { pay = PAYS[v] ? v : 'cash'; document.querySelectorAll('.payrow button').forEach(b => b.classList.toggle('on', b.dataset.v === pay)); },
   undo: v => { clearTimeout(toastTimer); toastEl.innerHTML = ''; removeSales(v, 'Undone.'); },
   unsell: v => removeSales(v, 'Removed.'),
-  report: () => { viewDay = null; go('report'); },
-  scope: v => { catScope = v === 'all' ? 'all' : 'day'; const y = scrollY; render(); scrollTo(0, y); },
-  day: v => { viewDay = v || null; go('report'); },
-  sharetext: () => { shareDay(); },
+  events: () => go('events'),
+  newev: () => { const n = $('#e-name').value.trim(); if (!n) { $('#e-name').classList.add('bad'); $('#e-name').focus(); return; } startEvent(n); persist(); go('sell'); toast('Now selling at ' + n); },
+  pickev: v => { const e = evById(v); if (!e) return; e.used = dayKey(); S.cur = e.id; persist(); go('sell'); toast('Back at ' + e.name); },
+  report: () => { viewEv = null; catScope = 'ev'; go('report'); },
+  viewev: v => { viewEv = v; go('report'); },
+  scope: v => { catScope = v === 'all' ? 'all' : 'ev'; const y = scrollY; render(); scrollTo(0, y); },
+  sharetext: () => { shareEvent(); },
   deal: () => { if (screen !== 'dealpay') basket = {}; go('deal'); },
   dcancel: () => { basket = {}; pay = 'cash'; go('sell'); },
   dpick: v => { const i = find(v); if (!i) return; if (!i.price) { toast(i.name + ' has no price yet.', null, true); return; } basket[v] = (basket[v] || 0) + 1; const y = scrollY; render(); scrollTo(0, y); },
@@ -434,9 +484,10 @@ const act = {
   catprice: v => {
     const c = cats()[Number(v)]; const inp = document.getElementById('cp-' + v); if (!c || !inp) return;
     const p = cents(inp.value); if (!p) { inp.focus(); return; }
-    S.items.forEach(i => { if (i.cat === c) i.price = p; }); persist(); render(); toast('Every ' + c + ' is now ' + money(p));
+    S.items.forEach(i => { if (i.cat === c) i.price = p; }); persist(); render(); toast('All ' + c + ' are now ' + money(p));
   },
-  togpay: () => { S.askPay = !S.askPay; persist(); render(); },
+  togpay: () => { S.askPay = !S.askPay; persist(); render(); $('details.more').open = true; },
+  togdeal: () => { S.showDeal = !S.showDeal; persist(); render(); $('details.more').open = true; },
   saveitem: () => saveItem(),
   delitem: () => { S.items = S.items.filter(x => x.id !== editId); editId = null; persist(); go('setup'); toast('Item deleted'); },
   backup: () => { backup(); },
@@ -454,14 +505,16 @@ document.addEventListener('click', e => {
   const f = act[b.dataset.a]; if (f) f(b.dataset.v);
 });
 
-// Fields that save as she types: day info on the totals screen.
+// Event details on the Totals screen save as she types.
 document.addEventListener('input', e => {
   const el = e.target; const f = el.dataset && el.dataset.f; if (!f) return;
-  const d = dayInfo(viewDay || dayKey());
-  d[f] = (f === 'start' || f === 'cost') ? cents(el.value) : el.value.slice(0, 2000);
-  persist(); updateDayCalc();
+  const ev = evById(viewEv); if (!ev) return;
+  if (f === 'cash0' || f === 'cost') ev[f] = cents(el.value);
+  else if (f === 'name') { const n = el.value.trim(); if (n) ev.name = n.slice(0, 80); }
+  else ev[f] = el.value.slice(0, 2000);
+  persist(); updateEvCalc();
 });
-// Fields that save when she taps away: prices and tax in Setup.
+// Prices and tax in Setup save when she taps away.
 document.addEventListener('change', e => {
   const el = e.target;
   if (el.classList && el.classList.contains('price-in')) {

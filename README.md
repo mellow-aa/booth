@@ -42,13 +42,16 @@ If the link opens inside Messages instead of Safari, she can tap the compass but
 
 ## How she uses it
 
+The main screen has three things: where she's selling, the tiles, and two buttons (**Totals** and **Setup**).
+
+- **Start an event:** tap **Selling at** at the top, type the place (like "Christmas Bazaar"), tap **Start selling here**. If she forgets, the first sale of the day starts one named by the date, and she can rename it later. For a 2-day market, tap **Selling at** and pick it under **Or keep going at**.
 - **Sell:** tap the item's square. That's it.
-- **Card or Venmo:** tap **Card** or **Venmo / app** first, then the square. It switches back to Cash after each sale.
-- **Deal or discount (like 3 for $10):** **Deal or discount**, tap each item, **Next**, tap or type what they paid, **Record this sale**.
-- **Mistake or return:** tap **Undo** on the bar that pops up. Later: **Today's totals**, then **Remove** next to the sale.
-- **Made more or change prices:** **Setup**, PIN. Every item has its price and count on one screen with **−**, **+** and **+10** buttons. Changes save by themselves. "Same price for every ___" sets a whole category at once.
-- **End of the day:** **Today's totals**. Type where she was, the cash she started with (it tells her how much cash she should have) and the booth fee (it shows profit). There's a notes box for custom orders, and **Share this day's report** sends a summary to Notes or Messages.
-- **Backup:** **Today's totals**, then **Send backup to Joseph**. It sends three files: the backup for restoring, plus two spreadsheet files (every sale, and current inventory). The app reminds her if a week goes by without one.
+- **Mistake or return:** tap **Undo** on the bar that pops up. Later: **Totals**, then **Remove** next to the sale.
+- **Totals:** shows this event's total, a by-category table (switch between this event and all time), what sold, every sale, and a list of past events to tap into. A fold-out section has the event name, cash box check, booth fee and profit, and notes.
+- **Prices, counts, names:** **Setup**, then the PIN. Every item has its price and count on one screen with **−**, **+** and **+10** buttons, and changes save by themselves. **Rename / delete** changes the name. **Same price for all ___** sets a whole category at once.
+- **Backup:** **Totals**, then **Send backup to Joseph**. It sends three files: the backup for restoring, plus two spreadsheet files (every sale, and current inventory). The app reminds her if a week goes by without one.
+
+**Hidden until you want them** (Setup, then **Extra options**): Cash / Card / Venmo buttons, a Deal button for things like 3 for $10, sales tax set-aside, and changing the PIN.
 
 ## Opening the spreadsheets
 
