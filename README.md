@@ -43,9 +43,18 @@ If the link opens inside Messages instead of Safari, she can tap the compass but
 ## How she uses it
 
 - **Sell:** tap the item's square. That's it.
-- **Mistake:** tap **Undo** on the bar that pops up. Later mistakes: **Today's totals**, then **Remove** next to the sale.
-- **Made more:** **Setup**, PIN, tap the item, **Made 10 more**, **Save**.
-- **Backup:** **Today's totals**, then **Send backup to Joseph**. The app reminds her if a week goes by without one.
+- **Card or Venmo:** tap **Card** or **Venmo / app** first, then the square. It switches back to Cash after each sale.
+- **Deal or discount (like 3 for $10):** **Deal or discount**, tap each item, **Next**, tap or type what they paid, **Record this sale**.
+- **Mistake or return:** tap **Undo** on the bar that pops up. Later: **Today's totals**, then **Remove** next to the sale.
+- **Made more or change prices:** **Setup**, PIN. Every item has its price and count on one screen with **−**, **+** and **+10** buttons. Changes save by themselves. "Same price for every ___" sets a whole category at once.
+- **End of the day:** **Today's totals**. Type where she was, the cash she started with (it tells her how much cash she should have) and the booth fee (it shows profit). There's a notes box for custom orders, and **Share this day's report** sends a summary to Notes or Messages.
+- **Backup:** **Today's totals**, then **Send backup to Joseph**. It sends three files: the backup for restoring, plus two spreadsheet files (every sale, and current inventory). The app reminds her if a week goes by without one.
+
+## Opening the spreadsheets
+
+When a backup comes in, open the `booth-sales-....csv` file. In Google Sheets: **File**, **Import**, **Upload**, then choose **Replace current sheet** to keep one always-current sheet. Numbers and Excel open the file directly. `booth-inventory-....csv` works the same way for stock.
+
+**Sales tax:** Setup has an optional sales tax %. It only shows how much of her sales to set aside; it doesn't change prices. Check with the Texas Comptroller on whether and how she needs to collect it.
 
 ## Good to know
 

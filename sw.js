@@ -1,5 +1,5 @@
 // Bump this number every time you change any file, so phones pick up the update.
-const CACHE = 'booth-v1';
+const CACHE = 'booth-v2';
 const FILES = ['./', './index.html', './app.css', './app.js', './config.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
