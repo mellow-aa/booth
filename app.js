@@ -87,7 +87,7 @@ const standalone = navigator.standalone === true || (window.matchMedia && matchM
 let skipped = false; try { skipped = sessionStorage.getItem('booth-skip') === '1'; } catch (e) {}
 let screen = (isIOS && !standalone && !skipped) ? 'install' : 'sell';
 let pinOK = false, pinBuf = '', pinMode = 'enter', pinMsg = '', editId = null, pending = null;
-let pay = 'cash', basket = {}, viewEv = null, catScope = 'ev';
+let pay = 'cash', basket = {}, viewEv = null, catScope = 'ev', fromPast = false;
 let offlineReady = false, toastTimer = null, lastTap = { id: null, t: 0 };
 
 function go(s) { screen = s; if (s === 'sell') pinOK = false; render(); window.scrollTo(0, 0); }
@@ -135,26 +135,36 @@ function installView() {
 
 function sellView() {
   const e = curEvent(), list = e ? evSales(e.id) : [];
-  let h = `<header class="hd"><button class="evbtn" data-a="events"><small>Selling at</small><b>${e ? esc(e.name) : 'Tap to name this event'}</b><span>Change ›</span></button>${offBadge()}</header>
+  let h = `<header class="hd"><button class="evbtn" data-a="events"><small>Selling at</small><b>${e ? esc(e.name) : 'No event yet'}</b><span>${e ? 'Change ›' : 'Tap to start one ›'}</span></button>${offBadge()}</header>
   <div class="tot"><div class="big">${money(sum(list, 'amt'))}</div><div class="sub">${sum(list, 'qty')} sold here</div></div>`;
-  if (S.sales.length && Date.now() - (S.lastBackup || 0) > 7 * 864e5) h += `<button class="banner" data-a="backup">It's been a while. Tap here to send ${esc(HELPER)} a backup.</button>`;
+  if (S.sales.length && Date.now() - (S.lastBackup || Math.min(...S.sales.map(x => x.t))) > 7 * 864e5) h += `<button class="banner" data-a="backup">It's been a while. Tap here to send ${esc(HELPER)} a backup.</button>`;
   if (!S.items.length) return h + `<p class="empty">No items yet. Tap Setup to add some.</p>` + barView();
-  h += payRow() + `<p class="hint">Tap a square each time you sell one.</p>` + tilesBy('sell');
+  h += payRow() + (S.showDeal ? '<button class="btn alt dealbtn" data-a="deal">Deal or discount</button>' : '') + `<p class="hint">Tap a square each time you sell one.</p>` + tilesBy('sell');
   return h + barView();
 }
-const barView = () => `<div class="spacer"></div><nav class="bar">${S.showDeal ? '<button class="nb" data-a="deal">Deal</button>' : ''}<button class="nb" data-a="report">Totals</button><button class="nb" data-a="setup">Setup</button></nav>`;
+const barView = () => `<div class="spacer"></div><nav class="bar b4"><button class="nb go" data-a="events">+ New<br>event</button><button class="nb" data-a="report">Totals</button><button class="nb" data-a="past">Past<br>events</button><button class="nb" data-a="setup">Setup</button></nav>`;
 
 function eventsView() {
   const e = curEvent();
-  const rec = recentEvents().filter(x => !e || x.id !== e.id).slice(0, 6);
-  return `<button class="back" data-a="go" data-v="sell">‹ Back to selling</button>
-  <h1>Where are you selling?</h1>
-  ${e ? `<p class="note">Right now: <b>${esc(e.name)}</b></p>` : ''}
-  <label for="e-name">New event name</label>
+  const rec = recentEvents().filter(x => !e || x.id !== e.id).slice(0, 3);
+  return `<button class="back" data-a="go" data-v="sell">‹ Cancel</button>
+  <h1>Start a new event</h1>
+  ${e ? `<p class="note">This ends <b>${esc(e.name)}</b>. Its sales stay saved under Past events.</p>` : ''}
+  <label for="e-name">Where are you selling?</label>
   <input id="e-name" autocomplete="off" placeholder="Example: Christmas Bazaar">
   <button class="btn" data-a="newev">Start selling here</button>
-  ${rec.length ? `<h2>Or keep going at</h2><p class="note">For a market that lasts more than one day.</p>${rec.map(x => `<button class="item" data-a="pickev" data-v="${esc(x.id)}"><span><b>${esc(x.name)}</b><small>${esc(dayName(x.day))}</small></span><span class="amt">${money(evTotal(x.id))} ›</span></button>`).join('')}` : ''}
+  ${rec.length ? `<h2>Or keep going at an earlier event</h2><p class="note">Only for a market that lasts more than one day.</p>${rec.map(x => `<button class="item" data-a="pickev" data-v="${esc(x.id)}"><span><b>${esc(x.name)}</b><small>${esc(dayName(x.day))}</small></span><span class="amt">${money(evTotal(x.id))} ›</span></button>`).join('')}` : ''}
   <div class="spacer"></div>`;
+}
+
+function pastView() {
+  const list = recentEvents();
+  let h = `<button class="back" data-a="go" data-v="sell">‹ Back to selling</button><h1>Past events</h1>
+  <div class="card"><div class="lbl">All time</div><div class="big">${money(sum(S.sales, 'amt'))}</div><div class="sub">${sum(S.sales, 'qty')} items sold at ${list.length} event${list.length === 1 ? '' : 's'}</div></div>`;
+  if (!list.length) return h + `<p class="empty">No events yet. Tap + New event to start one.</p><div class="spacer"></div>`;
+  const cur = curEvent();
+  h += `<p class="note">Tap an event to see everything that sold there.</p>` + list.map(x => { const sl = evSales(x.id); return `<button class="item" data-a="viewev" data-v="${esc(x.id)}"><span><b>${esc(x.name)}</b><small>${esc(dayName(x.day))} · ${sum(sl, 'qty')} sold${cur && cur.id === x.id ? ' · now' : ''}</small></span><span class="amt">${money(sum(sl, 'amt'))} ›</span></button>`; }).join('');
+  return h + `<button class="btn alt" data-a="backup">Send backup to ${esc(HELPER)}</button><div class="spacer"></div>`;
 }
 
 function dealLines() {
@@ -206,7 +216,7 @@ function evText(e) {
 }
 function reportView() {
   const e = evById(viewEv) || curEvent() || recentEvents()[0];
-  let h = `<button class="back" data-a="go" data-v="sell">‹ Back to selling</button>`;
+  let h = fromPast ? `<button class="back" data-a="past">‹ Back to past events</button>` : `<button class="back" data-a="go" data-v="sell">‹ Back to selling</button>`;
   if (!e) return h + `<h1>Totals</h1><p class="empty">No sales yet. Tap a square on the selling screen to start.</p>` + allTimeBlock();
   viewEv = e.id;
   const list = evSales(e.id), tot = sum(list, 'amt');
@@ -235,8 +245,7 @@ function reportView() {
   <label for="r-note">Notes</label><textarea id="r-note" data-f="note" rows="4" placeholder="Custom orders, who wants what, ideas for next time…">${esc(e.note)}</textarea>
   </details>
   <button class="btn alt" data-a="sharetext">Share this event's report</button>`;
-  const others = recentEvents().filter(x => x.id !== e.id);
-  if (others.length) h += `<h2>Other events</h2>${others.map(x => `<button class="item" data-a="viewev" data-v="${esc(x.id)}"><span><b>${esc(x.name)}</b><small>${esc(dayName(x.day))}</small></span><span class="amt">${money(evTotal(x.id))} ›</span></button>`).join('')}`;
+  h += `<button class="btn alt" data-a="past">See past events</button>`;
   return h + allTimeBlock();
 }
 const allTimeBlock = () => `<h2>All time</h2><div class="big sm">${money(sum(S.sales, 'amt'))}</div><div class="sub">${sum(S.sales, 'qty')} items sold · ${S.events.length} events · ${sum(S.items, 'have')} left in stock</div>
@@ -319,7 +328,7 @@ function restoreView() {
 
 function render() {
   if ((screen === 'setup' || screen === 'edit' || screen === 'restore') && S.pin && !pinOK) screen = 'sell';
-  const v = { install: installView, sell: sellView, events: eventsView, deal: dealView, dealpay: dealPayView, report: reportView, pin: pinView, setup: setupView, edit: editView, restore: restoreView }[screen] || sellView;
+  const v = { install: installView, sell: sellView, events: eventsView, deal: dealView, dealpay: dealPayView, report: reportView, past: pastView, pin: pinView, setup: setupView, edit: editView, restore: restoreView }[screen] || sellView;
   app.innerHTML = v();
 }
 
@@ -464,8 +473,9 @@ const act = {
   events: () => go('events'),
   newev: () => { const n = $('#e-name').value.trim(); if (!n) { $('#e-name').classList.add('bad'); $('#e-name').focus(); return; } startEvent(n); persist(); go('sell'); toast('Now selling at ' + n); },
   pickev: v => { const e = evById(v); if (!e) return; e.used = dayKey(); S.cur = e.id; persist(); go('sell'); toast('Back at ' + e.name); },
-  report: () => { viewEv = null; catScope = 'ev'; go('report'); },
-  viewev: v => { viewEv = v; go('report'); },
+  report: () => { viewEv = null; catScope = 'ev'; fromPast = false; go('report'); },
+  viewev: v => { viewEv = v; catScope = 'ev'; fromPast = screen === 'past'; go('report'); },
+  past: () => go('past'),
   scope: v => { catScope = v === 'all' ? 'all' : 'ev'; const y = scrollY; render(); scrollTo(0, y); },
   sharetext: () => { shareEvent(); },
   deal: () => { if (screen !== 'dealpay') basket = {}; go('deal'); },
@@ -525,6 +535,7 @@ document.addEventListener('change', e => {
   }
 });
 
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'e-name') act.newev(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && screen === 'sell') render(); });
 
 // ---------- offline ----------

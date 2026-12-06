@@ -139,3 +139,7 @@ textarea{width:100%;font:inherit;font-size:17px;padding:14px;border:2px solid va
 details.more{background:var(--card);border-radius:16px;padding:4px 14px 14px;margin-top:18px}
 details.more summary{font-weight:800;min-height:50px;display:flex;align-items:center;cursor:pointer;color:var(--teal)}
 details.more input,details.more textarea{background:var(--bg)}
+
+.bar.b4{gap:6px;padding-left:10px;padding-right:10px}
+.bar.b4 .nb{font-size:15px;min-height:58px;padding:0 4px}
+.dealbtn{margin:8px 0 0}
