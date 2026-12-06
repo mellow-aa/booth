@@ -129,9 +129,9 @@ function installView() {
   <p class="lead">Let's put this on your home screen. Do this once, while you have Wi-Fi.</p>
   <ol class="steps">
     <li>Make sure you are in <b>Safari</b> (the blue compass app). If you opened this from a text message, tap the compass button or <b>Open in Safari</b> first.</li>
-    <li>Tap the <span class="k">•••</span> button next to the web address at the bottom of the screen.<br><small>Older iPhone? Tap the Share button ${share} instead, then go to step 3.</small></li>
-    <li>Tap <b>Share</b> ${share}, then scroll down and tap <b>Add to Home Screen</b>.</li>
-    <li>Leave <b>Open as Web App</b> turned on, then tap <b>Add</b> in the top corner.</li>
+    <li>Find the <b>Share</b> button ${share} (a square with an arrow pointing up).<br><small>On some iPhones it is already at the bottom of the screen. If you don't see it, tap the button next to the web address (it may look like <span class="k">•••</span> or like a small page or puzzle-piece icon) and look for <b>Share</b> there.</small></li>
+    <li>In the Share menu, scroll down and tap <b>Add to Home Screen</b>.<br><small>Don't see it? Scroll to the very bottom and tap <b>Edit Actions</b>, then add it.</small></li>
+    <li>If you see <b>Open as Web App</b>, leave it turned on. Then tap <b>Add</b> in the top corner.</li>
     <li>Go to your home screen and tap the new <b>Booth Sales</b> icon. Open it once while you still have Wi-Fi. After that it works anywhere, even with no signal.</li>
   </ol>
   <p class="note">From now on, always open it from the home screen icon, not from Safari.</p>
