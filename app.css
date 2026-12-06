@@ -144,3 +144,5 @@ details.more input,details.more textarea{background:var(--bg)}
 .bar.b4 .nb{font-size:15px;min-height:58px;padding:0 4px}
 .dealbtn{margin:8px 0 0}
 .addin{display:block;width:100%;text-align:left;padding:12px 0;color:var(--teal);font-weight:800;min-height:48px;font-size:17px}
+.hdr{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.endev{min-height:44px;padding:0 14px;border-radius:12px;border:2px solid var(--red);color:var(--red);font-weight:800;font-size:15px;white-space:nowrap}

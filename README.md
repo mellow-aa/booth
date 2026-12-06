@@ -45,6 +45,7 @@ If the link opens inside Messages instead of Safari, she can tap the compass but
 The main screen has where she's selling, the tiles, and four buttons along the bottom: **+ New event**, **Totals**, **Past events** and **Setup**.
 
 - **Start an event:** tap **+ New event**, type the place (like "Christmas Bazaar"), tap **Start selling here**. The old event is saved under Past events. If she forgets, the first sale of the day starts one named by the date, and she can rename it in Totals. For a 2-day market, tap **+ New event** and pick it under **Or keep going at an earlier event**.
+- **End an event:** tap **End event** at the top (tap it twice, so it can't happen by accident). "Selling at" goes back to "No event yet", and the event stays saved under Past events. There's also an **End this event** button on the Totals screen.
 - **Past events:** every event with its date, items sold and total. Tap one to see its full details.
 - **Sell:** tap the item's square. That's it.
 - **Mistake or return:** tap **Undo** on the bar that pops up. Later: **Totals**, then **Remove** next to the sale.

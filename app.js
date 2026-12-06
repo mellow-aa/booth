@@ -140,7 +140,7 @@ function installView() {
 
 function sellView() {
   const e = curEvent(), list = e ? evSales(e.id) : [];
-  let h = `<header class="hd"><button class="evbtn" data-a="events"><small>Selling at</small><b>${e ? esc(e.name) : 'No event yet'}</b><span>${e ? 'Change ›' : 'Tap to start one ›'}</span></button>${offBadge()}</header>
+  let h = `<header class="hd"><button class="evbtn" data-a="events"><small>Selling at</small><b>${e ? esc(e.name) : 'No event yet'}</b><span>${e ? 'Change ›' : 'Tap to start one ›'}</span></button><div class="hdr">${offBadge()}${e ? '<button class="endev" data-a="endev" data-confirm="Tap again to end">End event</button>' : ''}</div></header>
   <div class="tot"><div class="big">${money(sum(list, 'amt'))}</div><div class="sub">${sum(list, 'qty')} sold here</div></div>`;
   if (S.sales.length && Date.now() - (S.lastBackup || Math.min(...S.sales.map(x => x.t))) > 7 * 864e5) h += `<button class="banner" data-a="backup">It's been a while. Tap here to send ${esc(HELPER)} a backup.</button>`;
   if (!S.items.length) return h + `<p class="empty">No items yet. Tap Setup to add some.</p>` + barView();
@@ -250,6 +250,7 @@ function reportView() {
   <label for="r-note">Notes</label><textarea id="r-note" data-f="note" rows="4" placeholder="Custom orders, who wants what, ideas for next time…">${esc(e.note)}</textarea>
   </details>
   <button class="btn alt" data-a="sharetext">Share this event's report</button>`;
+  if (curEvent() && curEvent().id === e.id) h += `<button class="btn danger" data-a="endev" data-confirm="Tap again to end it">End this event</button>`;
   h += `<button class="btn alt" data-a="past">See past events</button>`;
   return h + allTimeBlock();
 }
@@ -483,6 +484,7 @@ const act = {
   report: () => { viewEv = null; catScope = 'ev'; fromPast = false; go('report'); },
   viewev: v => { viewEv = v; catScope = 'ev'; fromPast = screen === 'past'; go('report'); },
   past: () => go('past'),
+  endev: () => { const e = curEvent(); if (!e) return; S.cur = null; persist(); go('sell'); toast(e.name + ' ended. It is saved in Past events.'); },
   scope: v => { catScope = v === 'all' ? 'all' : 'ev'; const y = scrollY; render(); scrollTo(0, y); },
   sharetext: () => { shareEvent(); },
   deal: () => { if (screen !== 'dealpay') basket = {}; go('deal'); },
