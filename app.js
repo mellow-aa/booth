@@ -51,6 +51,10 @@ function migrate(s) {
   if (typeof s.askPay !== 'boolean') s.askPay = false;
   if (typeof s.showDeal !== 'boolean') s.showDeal = false;
   if (typeof s.tax !== 'number') s.tax = 0;
+  if (!Array.isArray(s.cats)) {
+    s.cats = (Array.isArray(CFG.categories) ? CFG.categories : []).map(String);
+    for (const i of s.items) if (!s.cats.includes(i.cat)) s.cats.push(i.cat);
+  }
   for (const x of s.sales) if (!x.pay) x.pay = 'cash';
   s.v = 3;
   return s;
@@ -65,7 +69,8 @@ let S = load();
 function persist() { if (!write(S)) toast('Could not save! Tell ' + HELPER + '.', null, true); }
 try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
 
-const cats = () => { const out = []; for (const i of S.items) if (!out.includes(i.cat)) out.push(i.cat); return out; };
+const cats = () => { const out = (S.cats || []).slice(); for (const i of S.items) if (!out.includes(i.cat)) out.push(i.cat); return out; };
+const usedCats = () => cats().filter(c => S.items.some(i => i.cat === c));
 const colorOf = c => 'c' + (Math.max(0, cats().indexOf(c)) % 7);
 const find = id => S.items.find(x => x.id === id);
 const evById = id => S.events.find(e => e.id === id);
@@ -87,7 +92,7 @@ const standalone = navigator.standalone === true || (window.matchMedia && matchM
 let skipped = false; try { skipped = sessionStorage.getItem('booth-skip') === '1'; } catch (e) {}
 let screen = (isIOS && !standalone && !skipped) ? 'install' : 'sell';
 let pinOK = false, pinBuf = '', pinMode = 'enter', pinMsg = '', editId = null, pending = null;
-let pay = 'cash', basket = {}, viewEv = null, catScope = 'ev', fromPast = false;
+let pay = 'cash', basket = {}, viewEv = null, catScope = 'ev', fromPast = false, addCat = null;
 let offlineReady = false, toastTimer = null, lastTap = { id: null, t: 0 };
 
 function go(s) { screen = s; if (s === 'sell') pinOK = false; render(); window.scrollTo(0, 0); }
@@ -115,7 +120,7 @@ function tile(i, mode) {
     <span class="tp">${i.price ? money(i.price) : 'No price yet'}</span>
     ${leftTag(i)}</button>`;
 }
-const tilesBy = mode => cats().map(c => `<h2>${esc(c)}</h2><div class="grid">${S.items.filter(i => i.cat === c).map(i => tile(i, mode)).join('')}</div>`).join('');
+const tilesBy = mode => usedCats().map(c => `<h2>${esc(c)}</h2><div class="grid">${S.items.filter(i => i.cat === c).map(i => tile(i, mode)).join('')}</div>`).join('');
 
 // ---------- views ----------
 function installView() {
@@ -270,6 +275,7 @@ function setupView() {
   let h = `<button class="back" data-a="go" data-v="sell">‹ Back to selling</button><h1>Setup</h1>
   <p class="note">Change prices and how many you have right here. Everything saves by itself.</p>`;
   cats().forEach((c, n) => {
+    if (!S.items.some(i => i.cat === c)) { h += `<h2>${esc(c)}</h2><p class="note">Nothing here yet.</p><button class="addin" data-a="addto" data-v="${n}">+ Add to ${esc(c)}</button>`; return; }
     h += `<h2>${esc(c)}</h2><div class="catp"><label for="cp-${n}">Same price for all ${esc(c)}</label><div class="row2"><input id="cp-${n}" inputmode="decimal" placeholder="$ price"><button class="mini" data-a="catprice" data-v="${n}">Set all</button></div></div>`;
     h += S.items.filter(i => i.cat === c).map(i => `<div class="inv">
       <div class="invtop"><b>${esc(i.name)}</b><button class="go" data-a="edit" data-v="${esc(i.id)}">Rename / delete</button></div>
@@ -277,9 +283,9 @@ function setupView() {
         <label class="pr">$<input class="price-in" data-id="${esc(i.id)}" inputmode="decimal" value="${dollarsIn(i.price)}" placeholder="0.00" aria-label="Price for ${esc(i.name)}"></label>
         <div class="cnt"><button class="sq sm" data-a="inc" data-v="${esc(i.id)}|-1" aria-label="One less">−</button><b id="c-${esc(i.id)}">${i.have}</b><button class="sq sm" data-a="inc" data-v="${esc(i.id)}|1" aria-label="One more">+</button></div>
         <button class="mini" data-a="inc" data-v="${esc(i.id)}|10">+10</button>
-      </div></div>`).join('');
+      </div></div>`).join('') + `<button class="addin" data-a="addto" data-v="${n}">+ Add to ${esc(c)}</button>`;
   });
-  h += `<button class="btn" data-a="edit" data-v="new">+ Add a new item</button>
+  h += `<button class="btn" data-a="newitem">+ Add a new item</button>
   <h2>Backup</h2>
   <p class="note">Sends a copy of everything to ${esc(HELPER)}, so nothing is lost if this phone breaks.</p>
   <button class="btn alt" data-a="backup">Send backup</button>
@@ -297,7 +303,7 @@ function setupView() {
 
 function editView() {
   const isNew = editId === 'new';
-  const i = isNew ? { name: '', cat: cats()[0] || 'Pens', price: 0, have: 0 } : find(editId);
+  const i = isNew ? { name: '', cat: addCat || cats()[0] || 'Pens', price: 0, have: 0 } : find(editId);
   if (!i) { editId = null; return setupView(); }
   if (isNew) { const ex = S.items.find(x => x.cat === i.cat && x.price); if (ex) i.price = ex.price; }
   const cs = cats(); if (!cs.includes(i.cat)) cs.push(i.cat);
@@ -399,6 +405,7 @@ function saveItem() {
   const nameEl = $('#f-name'); const name = nameEl.value.trim();
   if (!name) { nameEl.classList.add('bad'); nameEl.focus(); return; }
   const cat = $('#f-newcat').value.trim() || $('#f-cat').value || 'Other';
+  if (!S.cats.includes(cat)) S.cats.push(cat);
   const price = cents($('#f-price').value);
   const have = Math.max(0, parseInt($('#f-have').value, 10) || 0);
   if (editId === 'new') S.items.push({ id: uid(), name, cat, price, have });
@@ -489,6 +496,8 @@ const act = {
   pd: v => pinDigit(v),
   newpin: () => { pinMode = 'new'; pinBuf = ''; pinMsg = ''; go('pin'); },
   edit: v => { editId = v; go('edit'); },
+  newitem: () => { addCat = null; editId = 'new'; go('edit'); },
+  addto: v => { addCat = cats()[Number(v)] || null; editId = 'new'; go('edit'); },
   step: v => { const f = $('#f-have'); f.value = Math.max(0, (parseInt(f.value, 10) || 0) + Number(v)); },
   inc: v => { const [id, n] = v.split('|'); const i = find(id); if (!i) return; i.have = Math.max(0, i.have + Number(n)); persist(); const el = document.getElementById('c-' + id); if (el) el.textContent = i.have; },
   catprice: v => {

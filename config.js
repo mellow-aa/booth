@@ -15,6 +15,9 @@ window.TRACKER_CONFIG = {
   helperName: "Joseph",   // shown in messages like "Ask Joseph"
   setupPin: "1234",       // 4-digit PIN for the Setup screen (she can change it in the app)
 
+  // Categories she can pick when adding items, in the order they show up.
+  categories: ["Keychains", "Wristlets", "Car charms", "Pens", "Badge reels"],
+
   items: [
     { category: "Pens", name: "Sarcasm",                  price: 0, have: 128 },
     { category: "Pens", name: "Religious / motivation",   price: 0, have: 40 },
